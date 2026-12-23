@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <title>Pocket Deck</title>
+  <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -56,7 +57,11 @@
         <div class="mini-row">
           <div class="mini-card">
             <span class="mini-label">TEMP CPU</span>
-            <span class="mini-value" id="temp-val">-- °C</span>
+            <span class="mini-value" id="temp-cpu-val">-- °C</span>
+          </div>
+          <div class="mini-card">
+            <span class="mini-label">TEMP GPU</span>
+            <span class="mini-value" id="temp-gpu-val">-- °C</span>
           </div>
           <div class="mini-card">
             <span class="mini-label">RED ↓ / ↑</span>

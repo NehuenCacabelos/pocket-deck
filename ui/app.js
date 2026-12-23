@@ -7,8 +7,18 @@ const ramSub = document.getElementById("ram-sub");
 const ramBar = document.getElementById("ram-bar");
 const ramRing = document.getElementById("ram-ring");
 
+const tempCpuVal = document.getElementById("temp-cpu-val");
+const tempGpuVal = document.getElementById("temp-gpu-val");
+const netVal = document.getElementById("net-val");
+const diskVal = document.getElementById("disk-val");
+
 const wsStatus = document.getElementById("ws-status");
 const wsLabel = document.getElementById("ws-label");
+
+function formatSpeed(kbs) {
+  if (kbs >= 1024) return `${(kbs / 1024).toFixed(1)}M`;
+  return `${Math.round(kbs)}K`;
+}
 
 const CIRCUMFERENCE = 2 * Math.PI * 52; // ~326.72
 
@@ -48,6 +58,11 @@ function connectWS() {
 
     updateGauge(cpuRing, cpuBar, cpu);
     updateGauge(ramRing, ramBar, ram);
+
+    tempCpuVal.textContent = data.cpu_temp_c > 0 ? `${Math.round(data.cpu_temp_c)} °C` : "N/A";
+    tempGpuVal.textContent = data.gpu_temp_c > 0 ? `${Math.round(data.gpu_temp_c)} °C` : "N/A";
+    netVal.textContent = `${formatSpeed(data.net_down_kbs)} / ${formatSpeed(data.net_up_kbs)}`;
+    diskVal.textContent = `${data.disk_percent.toFixed(1)}%`;
   };
 
   ws.onclose = () => {
