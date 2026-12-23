@@ -92,7 +92,7 @@ func main() {
 	http.HandleFunc("/ws", wsHandler)
 
 	// 2. Servidor de archivos estáticos para nuestra interfaz (../ui)
-	fs := http.FileServer(http.Dir("../ui"))
+	fs := http.FileServer(http.Dir("./ui"))
 	http.Handle("/", fs)
 
 	port := ":8765"
