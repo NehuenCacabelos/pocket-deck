@@ -16,7 +16,7 @@ RUN if [ ! -f go.mod ]; then go mod init pc-gadget/agent; fi \
 
 # Compilamos un binario estático para Linux (sin dependencias dinámicas del sistema)
 # CGO_ENABLED=0 garantiza que el binario corra en cualquier distro Linux (Arch, Fedora, Ubuntu)
-RUN CGO_ENABLED=0 GOOS=linux go build -o /app/pc-gadget-agent main.go
+RUN CGO_ENABLED=0 GOOS=linux go build -o /app/pc-gadget-agent . && chmod +x /app/pc-gadget-agent
 
 # --- ETAPA 2: Exportación ---
 # "scratch" es una imagen completamente vacía. Solo contiene nuestro binario final.
