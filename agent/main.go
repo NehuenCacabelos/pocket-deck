@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	"github.com/shirou/gopsutil/v3/net"
 )
 
+// Metrics es lo que la PC le envía al celular cada segundo.
 type Metrics struct {
 	CPUPercent float64 `json:"cpu_percent"`
 	RAMPercent float64 `json:"ram_percent"`
@@ -26,6 +28,19 @@ type Metrics struct {
 	NetDownKBs float64 `json:"net_down_kbs"`
 	NetUpKBs   float64 `json:"net_up_kbs"`
 	DiskUsedP  float64 `json:"disk_percent"`
+
+	// Estado multimedia
+	MediaTitle  string `json:"media_title"`
+	MediaArtist string `json:"media_artist"`
+	MediaStatus string `json:"media_status"` // "Playing", "Paused", "Stopped"
+	Volume      int    `json:"volume"`
+}
+
+// Command es lo que el celular le envía a la PC cuando tocás un botón.
+type Command struct {
+	Action string `json:"action"` // "media" | "volume"
+	Cmd    string `json:"cmd"`    // "play-pause" | "next" | "prev"
+	Value  int    `json:"value"`  // 0..100 para volumen
 }
 
 var upgrader = websocket.Upgrader{
@@ -40,24 +55,18 @@ func readTemperatures() (cpuTemp, gpuTemp float64) {
 				continue
 			}
 			key := strings.ToLower(t.SensorKey)
-
-			// Sensores comunes de CPU (Intel/AMD)
 			if cpuTemp == 0 && (strings.Contains(key, "coretemp") || strings.Contains(key, "k10temp") || strings.Contains(key, "tctl") || strings.Contains(key, "package_id")) {
 				cpuTemp = t.Temperature
 			}
-			// Sensores comunes de GPU (AMD/Intel)
 			if gpuTemp == 0 && (strings.Contains(key, "amdgpu") || strings.Contains(key, "edge") || strings.Contains(key, "i915") || strings.Contains(key, "radeon")) {
 				gpuTemp = t.Temperature
 			}
 		}
-
-		// Fallback simple para CPU si el sensor tiene otro nombre en tu placa madre
 		if cpuTemp == 0 && len(temps) > 0 && temps[0].Temperature > 0 {
 			cpuTemp = temps[0].Temperature
 		}
 	}
 
-	// Fallback para placas NVIDIA (requiere nvidia-smi en el sistema)
 	if gpuTemp == 0 {
 		out, err := exec.Command("nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits").Output()
 		if err == nil {
@@ -69,8 +78,68 @@ func readTemperatures() (cpuTemp, gpuTemp float64) {
 			}
 		}
 	}
-
 	return cpuTemp, gpuTemp
+}
+
+// readMedia consulta el reproductor activo vía playerctl (MPRIS).
+func readMedia() (title, artist, status string) {
+	statusOut, err := exec.Command("playerctl", "status").Output()
+	if err != nil {
+		return "Sin reproducción", "Conectá un reproductor en tu PC", "Stopped"
+	}
+	status = strings.TrimSpace(string(statusOut))
+
+	titleOut, err := exec.Command("playerctl", "metadata", "title").Output()
+	if err == nil {
+		title = strings.TrimSpace(string(titleOut))
+	}
+	artistOut, err := exec.Command("playerctl", "metadata", "artist").Output()
+	if err == nil {
+		artist = strings.TrimSpace(string(artistOut))
+	}
+	if title == "" {
+		title = "Sin título"
+	}
+	return title, artist, status
+}
+
+// readVolume obtiene el volumen actual (0-100) usando PipeWire (wpctl).
+func readVolume() int {
+	// Salida típica: "Volume: 0.55" o "Volume: 0.55 [MUTED]"
+	out, err := exec.Command("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@").Output()
+	if err != nil {
+		return 0
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) >= 2 {
+		if val, err := strconv.ParseFloat(fields[1], 64); err == nil {
+			return int(val * 100)
+		}
+	}
+	return 0
+}
+
+// handleCommand ejecuta la acción enviada desde el celular.
+func handleCommand(c Command) {
+	switch c.Action {
+	case "media":
+		switch c.Cmd {
+		case "play-pause":
+			_ = exec.Command("playerctl", "play-pause").Run()
+		case "next":
+			_ = exec.Command("playerctl", "next").Run()
+		case "prev":
+			_ = exec.Command("playerctl", "previous").Run()
+		}
+	case "volume":
+		if c.Value < 0 {
+			c.Value = 0
+		} else if c.Value > 100 {
+			c.Value = 100
+		}
+		volArg := fmt.Sprintf("%.2f", float64(c.Value)/100.0)
+		_ = exec.Command("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", volArg).Run()
+	}
 }
 
 func wsHandler(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +151,22 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 	log.Println("Celular conectado desde:", r.RemoteAddr)
 
-	// Captura inicial de bytes de red para calcular el delta por segundo
+	// Canal para avisar al bucle principal si el celular se desconectó
+	done := make(chan struct{})
+
+	// Goroutine lectora: escucha botones/slider enviados desde el celular
+	go func() {
+		defer close(done)
+		for {
+			var cmd Command
+			if err := conn.ReadJSON(&cmd); err != nil {
+				log.Println("Celular desconectado (lectura):", err)
+				return
+			}
+			handleCommand(cmd)
+		}
+	}()
+
 	var prevRecv, prevSent uint64
 	if ioStart, err := net.IOCounters(false); err == nil && len(ioStart) > 0 {
 		prevRecv = ioStart[0].BytesRecv
@@ -95,42 +179,48 @@ func wsHandler(w http.ResponseWriter, r *http.Request) {
 
 	const bytesToGB = 1024 * 1024 * 1024
 
-	for now := range ticker.C {
-		var m Metrics
+	for {
+		select {
+		case <-done:
+			return
+		case now := <-ticker.C:
+			var m Metrics
 
-		if cpuP, err := cpu.Percent(0, false); err == nil && len(cpuP) > 0 {
-			m.CPUPercent = cpuP[0]
-		}
-		if vm, err := mem.VirtualMemory(); err == nil {
-			m.RAMPercent = vm.UsedPercent
-			m.RAMUsedGB = float64(vm.Used) / bytesToGB
-			m.RAMTotalGB = float64(vm.Total) / bytesToGB
-		}
-		if d, err := disk.Usage("/"); err == nil {
-			m.DiskUsedP = d.UsedPercent
-		}
-
-		m.CPUTempC, m.GPUTempC = readTemperatures()
-
-		// Velocidad de red en KB/s
-		dt := now.Sub(prevTime).Seconds()
-		if dt > 0 {
-			if ioNow, err := net.IOCounters(false); err == nil && len(ioNow) > 0 {
-				if ioNow[0].BytesRecv >= prevRecv {
-					m.NetDownKBs = float64(ioNow[0].BytesRecv-prevRecv) / 1024.0 / dt
-				}
-				if ioNow[0].BytesSent >= prevSent {
-					m.NetUpKBs = float64(ioNow[0].BytesSent-prevSent) / 1024.0 / dt
-				}
-				prevRecv = ioNow[0].BytesRecv
-				prevSent = ioNow[0].BytesSent
+			if cpuP, err := cpu.Percent(0, false); err == nil && len(cpuP) > 0 {
+				m.CPUPercent = cpuP[0]
 			}
-		}
-		prevTime = now
+			if vm, err := mem.VirtualMemory(); err == nil {
+				m.RAMPercent = vm.UsedPercent
+				m.RAMUsedGB = float64(vm.Used) / bytesToGB
+				m.RAMTotalGB = float64(vm.Total) / bytesToGB
+			}
+			if d, err := disk.Usage("/"); err == nil {
+				m.DiskUsedP = d.UsedPercent
+			}
 
-		if err := conn.WriteJSON(m); err != nil {
-			log.Println("Celular desconectado:", err)
-			break
+			m.CPUTempC, m.GPUTempC = readTemperatures()
+			m.MediaTitle, m.MediaArtist, m.MediaStatus = readMedia()
+			m.Volume = readVolume()
+
+			dt := now.Sub(prevTime).Seconds()
+			if dt > 0 {
+				if ioNow, err := net.IOCounters(false); err == nil && len(ioNow) > 0 {
+					if ioNow[0].BytesRecv >= prevRecv {
+						m.NetDownKBs = float64(ioNow[0].BytesRecv-prevRecv) / 1024.0 / dt
+					}
+					if ioNow[0].BytesSent >= prevSent {
+						m.NetUpKBs = float64(ioNow[0].BytesSent-prevSent) / 1024.0 / dt
+					}
+					prevRecv = ioNow[0].BytesRecv
+					prevSent = ioNow[0].BytesSent
+				}
+			}
+			prevTime = now
+
+			if err := conn.WriteJSON(m); err != nil {
+				log.Println("Celular desconectado (escritura):", err)
+				return
+			}
 		}
 	}
 }

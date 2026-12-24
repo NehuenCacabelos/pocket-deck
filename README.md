@@ -30,10 +30,12 @@ El proyecto se divide en tres partes:
 flowchart LR
     subgraph PC["PC con Linux"]
         HW["Hardware / Sensores\n(gopsutil + hwmon / nvidia-smi)"]
+        MEDIA["Audio / Multimedia\n(playerctl MPRIS + wpctl)"]
         AGENT["Agente Go\npc-gadget-agent (:8765)"]
         UI_FILES["Archivos estaticos\n(/ui)"]
 
         HW -->|"Cada 1s"| AGENT
+        MEDIA <-->|"Estado + Comandos"| AGENT
         UI_FILES -->|"HTTP"| AGENT
     end
 
@@ -53,7 +55,12 @@ flowchart LR
 
 ### Flujo de datos en tiempo real
 
-Cuando abrís `http://localhost:8765` en el celular, el agente entrega los archivos estáticos y la página abre una conexión WebSocket en `/ws`. A partir de ese momento el agente manda un JSON por segundo con el estado del sistema; si el cable se desconecta o el agente se reinicia, la interfaz intenta reconectar sola cada 2 segundos.
+Cuando abrís `http://localhost:8765` en el celular, el agente entrega los archivos estáticos y la página abre una conexión WebSocket **bidireccional** en `/ws`. A partir de ese momento:
+
+- **PC → Celular (cada 1s):** el agente envía un JSON con las métricas del sistema, la canción actual (`playerctl`) y el volumen (`wpctl`).
+- **Celular → PC (al instante):** al tocar los controles multimedia o mover el slider de volumen, el navegador envía un comando JSON por el mismo WebSocket que el agente ejecuta en el acto.
+
+Si el cable se desconecta o el agente se reinicia, la interfaz intenta reconectar sola cada 2 segundos.
 
 ```mermaid
 sequenceDiagram
@@ -67,14 +74,17 @@ sequenceDiagram
     Agent-->>Phone: index.html, style.css, app.js, manifest.json
 
     Phone->>ADB: Upgrade WebSocket (/ws)
-    ADB->>Agent: Conexion abierta
+    ADB->>Agent: Conexion full-duplex abierta
 
-    loop Cada 1 segundo
-        Agent->>Linux: Lee CPU, RAM, disco, red y temperaturas
+    loop Cada 1 segundo (PC -> Celular)
+        Agent->>Linux: Lee CPU, RAM, disco, red, temps, playerctl y wpctl
         Linux-->>Agent: Valores actuales
-        Agent-->>Phone: JSON con metricas
-        Phone->>Phone: Actualiza relojes SVG y barras
+        Agent-->>Phone: JSON con metricas, cancion y volumen
+        Phone->>Phone: Actualiza relojes SVG, barras y panel MEDIA
     end
+
+    Phone->>Agent: JSON Command (play-pause / next / prev / volume)
+    Agent->>Linux: Ejecuta playerctl o wpctl
 
     Note over Phone,Agent: Si se pierde la conexion, el cliente reintenta cada 2s
 ```
@@ -88,7 +98,7 @@ La interfaz es un carrusel horizontal (`scroll-snap-type: x mandatory`) que se n
 | Pantalla | Qué muestra | Estado |
 | :--- | :--- | :---: |
 | **SISTEMA** | Relojes circulares SVG y barras para **CPU** y **RAM** (con GB usados/totales y cambio de color a amarillo desde 65% y rojo desde 85%), estado del WebSocket, y fila inferior con **TEMP CPU**, **TEMP GPU**, **RED ↓ / ↑** y **DISCO**. | Funcionando |
-| **MEDIA** | Diseño de reproductor para **MPRIS** con título, artista, controles (*Anterior*, *Play/Pausa*, *Siguiente*) y slider de volumen. | Solo UI |
+| **MEDIA** | Reproductor conectado vía **MPRIS (`playerctl`)** con título, artista, controles (*Anterior*, *Play/Pausa*, *Siguiente*) y slider de volumen del sistema (**PipeWire / `wpctl`**). | Funcionando |
 | **MACROS** | Grilla `2×2` de botones táctiles para **Bloquear PC**, **Mute Mic**, **Terminal** y **Captura**. | Solo UI |
 
 ```mermaid
@@ -126,19 +136,29 @@ pocket-deck/
 ├── device-setup/       # Script para levantar el tunel USB, configurar la pantalla y correr el agente
 │   └── start.sh
 ├── bin/                # Binario estatico compilado desde Docker (pc-gadget-agent)
-├── docs/               # Guia de instalacion, servicio systemd y troubleshooting
+├── docs/               # Documentación técnica (WebSocket, multimedia, instalación y troubleshooting)
+│   └── websocket-media.md
 └── Dockerfile          # Build multi-stage para generar el binario sin instalar Go
 ```
 
 ---
 
+## Requisitos del sistema
+
+- **ADB (`android-tools`)** para el túnel USB (`adb reverse`).
+- **Docker** para compilar el binario estático en `./bin/pc-gadget-agent` sin instalar Go.
+- **`playerctl`** (**requerido para el panel MEDIA**): el binario de Go ejecuta `playerctl` del sistema para leer metadatos y controlar reproductores MPRIS (Spotify, Firefox, Chrome, VLC, etc.). Cualquier persona que clone este repositorio necesita instalarlo si quiere usar el panel multimedia (`sudo dnf install playerctl`, `sudo apt install playerctl` o `sudo pacman -S playerctl`). Sin `playerctl`, el panel **SISTEMA** sigue funcionando normalmente.
+- **`wpctl` (WirePlumber / PipeWire)** para el control de volumen del sistema (preinstalado en la mayoría de distros Linux modernas).
+
+---
+
 ## Qué funciona y qué falta
 
-- [x] Agente estático en Go sirviendo la UI y enviando métricas por WebSocket cada 1s
+- [x] Agente estático en Go sirviendo la UI y comunicándose por WebSocket bidireccional (`/ws`)
 - [x] Compilación reproducible con Docker multi-stage
 - [x] Pantalla **SISTEMA** completa con métricas reales (CPU, RAM, temperaturas, red y disco)
 - [x] Carrusel táctil, modo PWA fullscreen horizontal y script de arranque USB (`device-setup/start.sh`)
-- [ ] Conectar la pantalla **MEDIA** con MPRIS y el volumen del sistema
+- [x] Conectar la pantalla **MEDIA** con MPRIS (`playerctl`) y el volumen del sistema (`wpctl`)
 - [ ] Implementar los comandos de la pantalla **MACROS** en el backend
 - [ ] Terminar la guía técnica de instalación, arranque automático con `systemd --user` y troubleshooting en `/docs`
 
@@ -146,4 +166,7 @@ pocket-deck/
 
 ## Cómo levantarlo y detalles técnicos
 
-Este `README` es solo el resumen de la idea y de cómo funciona el proyecto. Los pasos para compilar con Docker, configurar ADB en Linux, dejar el servicio corriendo con `systemd --user` y los problemas que fueron surgiendo (permisos de ADB, binario de Docker, atenuación de pantalla, etc.) van en la guía técnica dentro de `/docs`.
+Este `README` es solo el resumen de la idea y de cómo funciona el proyecto.
+
+- **Arquitectura del WebSocket bidireccional, panel multimedia y `playerctl`:** ver [`docs/websocket-media.md`](./docs/websocket-media.md).
+- Próximamente en `/docs`: pasos completos de instalación, servicio `systemd --user` y troubleshooting (permisos de ADB, binario de Docker, atenuación de pantalla, etc.).
