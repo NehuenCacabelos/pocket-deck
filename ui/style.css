@@ -227,8 +227,8 @@ body {
 }
 
 .album-art {
-  width: 72px;
-  height: 72px;
+  width: 80px;
+  height: 80px;
   border-radius: 14px;
   background: #21262d;
   border: 1px solid #30363d;
@@ -237,20 +237,45 @@ body {
   justify-content: center;
   color: #58a6ff;
   flex-shrink: 0;
+  overflow: hidden;
+  position: relative;
+}
+.album-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: none;
+}
+.album-art.has-art img {
+  display: block;
+}
+.album-art.has-art svg {
+  display: none;
 }
 .album-art svg {
   width: 34px;
   height: 34px;
 }
 
+.track-meta {
+  min-width: 0;
+  flex: 1;
+}
+
 .track-title {
   font-size: 1.25rem;
   font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .track-artist {
   font-size: 0.9rem;
   color: #8b949e;
   margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .media-controls {
@@ -344,6 +369,22 @@ body {
   background: #21262d;
   border-color: #58a6ff;
   transform: scale(0.97);
+}
+.macro-btn.state-warn {
+  background: rgba(210, 153, 34, 0.14);
+  border-color: #d29922;
+  color: #f2cc60;
+}
+.macro-btn.state-warn svg {
+  color: #d29922;
+}
+.macro-btn.state-danger {
+  background: rgba(248, 81, 73, 0.15);
+  border-color: #f85149;
+  color: #ff7b72;
+}
+.macro-btn.state-danger svg {
+  color: #f85149;
 }
 
 /* --- INDICADORES --- */

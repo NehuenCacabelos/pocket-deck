@@ -1,0 +1,5 @@
+# Configuración local opcional del usuario
+config.json
+
+# Binario compilado localmente con Docker
+bin/

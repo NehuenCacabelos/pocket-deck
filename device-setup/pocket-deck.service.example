@@ -1,0 +1,14 @@
+[Unit]
+Description=Pocket Deck - Agente USB y panel táctil
+After=graphical-session.target
+
+[Service]
+Type=simple
+WorkingDirectory=/RUTA/A/pocket-deck
+Environment=PORT=8765
+ExecStart=/RUTA/A/pocket-deck/device-setup/start.sh
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

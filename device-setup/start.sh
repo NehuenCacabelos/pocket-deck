@@ -5,14 +5,17 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+PORT="${PORT:-8765}"
+export PORT
+
 echo "[1/4] Verificando permisos del binario..."
 chmod +x ./bin/pc-gadget-agent
 
 echo "[2/4] Esperando conexión USB del celular..."
 adb wait-for-device
 
-echo "[3/4] Configurando túnel USB y pantalla..."
-adb reverse tcp:8765 tcp:8765
+echo "[3/4] Configurando túnel USB (puerto ${PORT}) y pantalla..."
+adb reverse "tcp:${PORT}" "tcp:${PORT}"
 adb shell svc power stayon usb
 adb shell settings put system screen_off_timeout 2147483647 || adb shell settings put system screen_off_timeout 1800000
 adb shell settings put system screen_brightness_mode 0

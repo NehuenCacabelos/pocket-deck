@@ -14,6 +14,11 @@ const diskVal = document.getElementById("disk-val");
 
 const trackTitle = document.getElementById("track-title");
 const trackArtist = document.getElementById("track-artist");
+const albumArt = document.getElementById("album-art");
+const albumArtImg = document.getElementById("album-art-img");
+const playPauseBtn = document.getElementById("play-pause-btn");
+const macroLockBtn = document.getElementById("macro-lock-btn");
+const macroMicBtn = document.getElementById("macro-mic-btn");
 const volSlider = document.getElementById("vol-slider");
 const volVal = document.getElementById("vol-val");
 
@@ -21,8 +26,71 @@ const wsStatus = document.getElementById("ws-status");
 const wsLabel = document.getElementById("ws-label");
 
 const CIRCUMFERENCE = 2 * Math.PI * 52;
+const PLAY_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+const PAUSE_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+const LOCK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+const UNLOCK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
+const MIC_ON_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>';
+const MIC_OFF_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/></svg>';
+
 let socket = null;
 let isDraggingVolume = false;
+let lastPlayingState = null;
+let lastLockedState = null;
+let lastMicMutedState = null;
+let currentArtUrl = "";
+
+albumArtImg.addEventListener("load", () => {
+  if (albumArtImg.getAttribute("src")) {
+    albumArtImg.hidden = false;
+    albumArt.classList.add("has-art");
+  }
+});
+
+albumArtImg.addEventListener("error", () => {
+  albumArtImg.hidden = true;
+  albumArt.classList.remove("has-art");
+});
+
+function updatePlayPauseIcon(isPlaying) {
+  if (lastPlayingState === isPlaying) return;
+  lastPlayingState = isPlaying;
+  playPauseBtn.innerHTML = isPlaying ? PAUSE_ICON : PLAY_ICON;
+  playPauseBtn.setAttribute("aria-label", isPlaying ? "Pausar" : "Reproducir");
+}
+
+function updateAlbumArt(artUrl) {
+  const nextUrl = artUrl || "";
+  if (nextUrl === currentArtUrl) return;
+  currentArtUrl = nextUrl;
+
+  if (nextUrl) {
+    albumArtImg.src = nextUrl;
+  } else {
+    albumArtImg.hidden = true;
+    albumArt.classList.remove("has-art");
+    albumArtImg.removeAttribute("src");
+  }
+}
+
+function updateLockButton(isLocked) {
+  if (!macroLockBtn || lastLockedState === isLocked) return;
+  lastLockedState = isLocked;
+  macroLockBtn.dataset.macro = isLocked ? "wake" : "lock";
+  macroLockBtn.classList.toggle("state-warn", isLocked);
+  macroLockBtn.innerHTML = isLocked
+    ? `${UNLOCK_ICON}<span>Despertar PC</span>`
+    : `${LOCK_ICON}<span>Bloquear PC</span>`;
+}
+
+function updateMicButton(isMuted) {
+  if (!macroMicBtn || lastMicMutedState === isMuted) return;
+  lastMicMutedState = isMuted;
+  macroMicBtn.classList.toggle("state-danger", isMuted);
+  macroMicBtn.innerHTML = isMuted
+    ? `${MIC_OFF_ICON}<span>Mic Silenciado</span>`
+    : `${MIC_ON_ICON}<span>Mute Mic</span>`;
+}
 
 function getColor(percent) {
   if (percent >= 85) return "#f85149";
@@ -79,10 +147,15 @@ function connectWS() {
       trackTitle.textContent = data.media_title;
       trackArtist.textContent = data.media_artist || "";
     }
+    updatePlayPauseIcon(String(data.media_status || "").toLowerCase() === "playing");
+    updateAlbumArt(data.media_art);
     if (!isDraggingVolume && typeof data.volume === "number") {
       volSlider.value = data.volume;
       volVal.textContent = `${data.volume}%`;
     }
+    // Actualizar estado de botones MACROS
+    updateLockButton(Boolean(data.pc_locked));
+    updateMicButton(Boolean(data.mic_muted));
   };
 
   socket.onclose = () => {
@@ -101,9 +174,17 @@ document.querySelectorAll("[data-media]").forEach((btn) => {
   });
 });
 
+// Botones de la pantalla MACROS
+document.querySelectorAll("[data-macro]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    sendCommand({ action: "macro", cmd: btn.dataset.macro });
+  });
+});
+
 // Slider de volumen con protección para no "saltar" mientras arrastrás el dedo
 volSlider.addEventListener("pointerdown", () => { isDraggingVolume = true; });
 volSlider.addEventListener("pointerup", () => { isDraggingVolume = false; });
+volSlider.addEventListener("pointercancel", () => { isDraggingVolume = false; });
 volSlider.addEventListener("input", () => {
   const val = Number(volSlider.value);
   volVal.textContent = `${val}%`;

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <title>Pocket Deck</title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=3" />
 </head>
 <body>
   <main class="carousel" id="carousel">
@@ -84,7 +84,8 @@
 
       <div class="media-card">
         <div class="track-info">
-          <div class="album-art">
+          <div class="album-art" id="album-art">
+            <img id="album-art-img" alt="" hidden />
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
               <path d="M9 18V5l12-2v13"/>
               <circle cx="6" cy="18" r="3"/>
@@ -101,7 +102,7 @@
           <button class="ctrl-btn" data-media="prev" aria-label="Anterior">
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
           </button>
-          <button class="ctrl-btn play-btn" data-media="play-pause" aria-label="Play/Pausa">
+          <button class="ctrl-btn play-btn" id="play-pause-btn" data-media="play-pause" aria-label="Reproducir">
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
           </button>
           <button class="ctrl-btn" data-media="next" aria-label="Siguiente">
@@ -128,7 +129,7 @@
       </header>
 
       <div class="macros-grid">
-        <button class="macro-btn" data-macro="lock">
+        <button class="macro-btn" id="macro-lock-btn" data-macro="lock">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <rect x="3" y="11" width="18" height="11" rx="2"/>
             <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
@@ -136,7 +137,7 @@
           <span>Bloquear PC</span>
         </button>
 
-        <button class="macro-btn" data-macro="mute-mic">
+        <button class="macro-btn" id="macro-mic-btn" data-macro="mute-mic">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
             <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
@@ -171,6 +172,6 @@
     <span class="dot" data-index="2"></span>
   </nav>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

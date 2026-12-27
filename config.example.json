@@ -1,0 +1,8 @@
+{
+  "macros": [
+    { "id": "lock", "label": "Bloquear PC", "cmd": ["loginctl", "lock-session"] },
+    { "id": "mute-mic", "label": "Mute Mic", "cmd": ["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"] },
+    { "id": "terminal", "label": "Terminal", "cmd": ["ptyxis", "--new-window"] },
+    { "id": "screenshot", "label": "Captura", "cmd": ["flameshot", "gui"] }
+  ]
+}
