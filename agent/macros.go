@@ -167,20 +167,33 @@ func readMicMuted() bool {
 	return false
 }
 
-// wakeScreen despierta la pantalla de forma segura (sin saltarse la contraseña).
+// wakeScreen enciende el monitor de forma segura sin desbloquear la sesión ni saltear la contraseña.
 func wakeScreen() {
-	if _, err := exec.LookPath("gdbus"); err == nil {
-		// GNOME: despierta monitor y levanta la cortina hacia el prompt de contraseña
+	// GNOME Wayland: solo saca el monitor del modo ahorro (PowerSaveMode = 0), nunca desbloquea
+	if _, err := exec.LookPath("busctl"); err == nil {
 		if err := exec.Command(
-			"gdbus", "call", "--session",
-			"--dest", "org.gnome.ScreenSaver",
-			"--object-path", "/org/gnome/ScreenSaver",
-			"--method", "org.gnome.ScreenSaver.SetActive",
-			"false",
+			"busctl", "--user", "set-property",
+			"org.gnome.Mutter.DisplayConfig",
+			"/org/gnome/Mutter/DisplayConfig",
+			"org.gnome.Mutter.DisplayConfig",
+			"PowerSaveMode", "i", "0",
 		).Run(); err == nil {
 			return
 		}
-		// Fallback estándar FreeDesktop (KDE / GNOME)
+	}
+
+	if _, err := exec.LookPath("gdbus"); err == nil {
+		// Fallback GNOME Wayland con gdbus si no está busctl
+		if err := exec.Command(
+			"gdbus", "call", "--session",
+			"--dest", "org.gnome.Mutter.DisplayConfig",
+			"--object-path", "/org/gnome/Mutter/DisplayConfig",
+			"--method", "org.freedesktop.DBus.Properties.Set",
+			"org.gnome.Mutter.DisplayConfig", "PowerSaveMode", "<int32 0>",
+		).Run(); err == nil {
+			return
+		}
+		// Fallback estándar FreeDesktop (KDE Plasma): solo simula actividad sin desbloquear
 		if err := exec.Command(
 			"gdbus", "call", "--session",
 			"--dest", "org.freedesktop.ScreenSaver",
